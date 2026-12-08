@@ -88,9 +88,15 @@ export const DeveloperApiConsole: React.FC<DeveloperApiConsoleProps> = ({
       body: JSON.stringify({ cle: 'dp_live_8f3a981240184bba' }, null, 2)
     },
     {
-      label: 'Statut Passerelle Mobile Money',
+      label: 'Statut Passerelle SasPay',
       method: 'GET' as const,
       url: '/api/saspay/health',
+      body: ''
+    },
+    {
+      label: 'Vérification Config SasPay',
+      method: 'GET' as const,
+      url: '/api/saspay/config-check',
       body: ''
     },
     {

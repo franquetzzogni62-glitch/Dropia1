@@ -119,6 +119,15 @@ service cloud.firestore {
       allow read, write: if true;
     }
 
+    match /saspay_payments/{paymentId} {
+      allow read, write: if isValidId(paymentId);
+    }
+
+    match /saspay_webhook_events/{eventId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
     match /notifications/{nId} {
       allow read, write: if true;
     }
@@ -206,6 +215,11 @@ service cloud.firestore {
     }
 
     match /webhook_logs/{logId} {
+      allow read: if true;
+      allow write: if true;
+    }
+
+    match /whatsapp_messages/{msgId} {
       allow read: if true;
       allow write: if true;
     }

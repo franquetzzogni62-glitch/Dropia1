@@ -40,6 +40,10 @@
         "methodePaiement": { "type": "string", "enum": ["mobile_money", "carte"] },
         "operateur": { "type": "string", "enum": ["orange", "mtn", "wave", "mpesa"] },
         "telephonePaiement": { "type": "string" },
+        "whatsapp": {
+          "type": "object",
+          "description": "Configuration WhatsApp Business Cloud API & Meta Embedded Signup"
+        },
         "dateCreation": { "type": "string" },
         "dateDerniereModification": { "type": "string" }
       },
@@ -306,9 +310,76 @@
         "dateDerniereConnexion": { "type": "string" }
       },
       "required": ["email", "nom", "role", "permissions", "actif"]
+    },
+    "WhatsAppMessage": {
+      "title": "WhatsAppMessage",
+      "description": "Messages entrants et sortants reçus via le webhook Meta Cloud API",
+      "type": "object",
+      "properties": {
+        "agenceId": { "type": "string" },
+        "wabaId": { "type": "string" },
+        "from": { "type": "string" },
+        "type": { "type": "string" },
+        "text": { "type": "string" },
+        "timestamp": { "type": "string" },
+        "dateCreation": { "type": "string" }
+      },
+      "required": ["agenceId", "wabaId", "from", "type"]
+    },
+    "SasPayPayment": {
+      "title": "SasPayPayment",
+      "description": "Suivi idempotent des paiements et retraits SasPay avec vérification avant livraison et comptabilité charged/net_amount",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "referenceId": { "type": "string" },
+        "flow": { "type": "string", "enum": ["softpay", "checkout", "payout"] },
+        "status": { "type": "string", "enum": ["PENDING", "SUCCESS", "FAILED", "CANCELLED"] },
+        "amount": { "type": "string" },
+        "charged": { "type": "string" },
+        "net_amount": { "type": "string" },
+        "fee_charge_mode": { "type": "string", "enum": ["ADD_ON", "DEDUCTED"] },
+        "currency": { "type": "string" },
+        "country": { "type": "string" },
+        "network": { "type": "string" },
+        "idempotencyKey": { "type": "string" },
+        "delivered": { "type": "boolean" },
+        "deliveredAt": { "type": "string" },
+        "userId": { "type": "string" },
+        "type": { "type": "string" },
+        "planId": { "type": "string" },
+        "cycle": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "flow", "status", "amount", "currency", "delivered"]
+    },
+    "SasPayWebhookEvent": {
+      "title": "SasPayWebhookEvent",
+      "description": "Journal idempotent des événements webhooks SasPay vérifiés par signature HMAC-SHA256",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string" },
+        "event": { "type": "string" },
+        "timestamp": { "type": "string" },
+        "signatureHash": { "type": "string" },
+        "processedAt": { "type": "string" }
+      },
+      "required": ["eventId", "event", "processedAt"]
     }
   },
   "firestore": {
+    "/saspay_payments/{paymentId}": {
+      "schema": "SasPayPayment",
+      "description": "Paiements et retraits SasPay avec verrou d'unicité de livraison après statut SUCCESS"
+    },
+    "/saspay_webhook_events/{eventId}": {
+      "schema": "SasPayWebhookEvent",
+      "description": "Événements webhooks SasPay vérifiés et dédupliqués"
+    },
+    "/whatsapp_messages/{messageId}": {
+      "schema": "WhatsAppMessage",
+      "description": "Messages WhatsApp capturés par le Webhook Meta Cloud API"
+    },
     "/admins/{adminId}": {
       "schema": "Admin",
       "description": "Comptes administrateurs et super-administrateurs avec matrice de permissions"

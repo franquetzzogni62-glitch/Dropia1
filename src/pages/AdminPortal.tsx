@@ -30,7 +30,8 @@ import {
   ChevronRight,
   Filter,
   Send,
-  Users
+  Users,
+  ExternalLink
 } from 'lucide-react';
 
 import {
@@ -82,6 +83,8 @@ export default function AdminPortal() {
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
   const [platformConfig, setPlatformConfig] = useState<PlatformConfig | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [testSasPayLoading, setTestSasPayLoading] = useState(false);
+  const [testSasPayResult, setTestSasPayResult] = useState<any | null>(null);
 
   // Filtres de recherche
   const [searchTerm, setSearchTerm] = useState('');
@@ -117,8 +120,10 @@ export default function AdminPortal() {
   useEffect(() => {
     if (!adminUser) return;
 
-    // Charger la configuration système
-    DropiaAdminService.getPlatformConfig().then(setPlatformConfig);
+    // Charger la configuration système (sans clé secrète côté client)
+    DropiaAdminService.getPlatformConfig().then((cfg) => {
+      setPlatformConfig(cfg);
+    });
 
     // Souscription temps réel aux Agences
     const unsubAgences = DropiaAdminService.subscribeAllAgences(setAgences);
@@ -253,8 +258,68 @@ export default function AdminPortal() {
   const handleSavePlatformConfig = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!platformConfig) return;
-    await DropiaAdminService.updatePlatformConfig(platformConfig);
-    showToast('Paramètres de la plateforme Dropia enregistrés.');
+    const { saspayApiKey: _omitKey, saspayClientSecret: _omitSecret, ...safeConfig } = platformConfig;
+    await DropiaAdminService.updatePlatformConfig(safeConfig);
+    showToast('Paramètres de la plateforme Dropia enregistrés avec succès.');
+  };
+
+  const handleRunSasPayTest = async () => {
+    setTestSasPayLoading(true);
+    setTestSasPayResult(null);
+    try {
+      // 1. Vérifier la configuration serveur (SASPAY_API_KEY, /countries/, /pricing/my-rates/)
+      const cfgRes = await fetch('/api/saspay/config-check');
+      const cfgData = await cfgRes.json().catch(() => ({}));
+
+      if (!cfgRes.ok || !cfgData.success) {
+        setTestSasPayResult({
+          timestamp: new Date().toLocaleTimeString(),
+          error: cfgData?.error?.message || 'Clé SASPAY_API_KEY non configurée ou invalide côté serveur.'
+        });
+        showToast('Vérification SasPay incomplète.');
+        return;
+      }
+
+      // 2. Tester l'accès soldes marchands (sans envoyer de clé depuis le navigateur)
+      const balRes = await fetch('/api/saspay/balances');
+      const balData = await balRes.json().catch(() => ({}));
+
+      // 3. Tester l'initialisation d'un Checkout hébergé SasPay
+      const checkRes = await fetch('/api/saspay/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amount: '2500.00',
+          currency: 'XOF',
+          description: 'Test Vérification SasPay Console',
+          customerName: 'Test Admin Dropia',
+          customerEmail: 'admin@dropia.com',
+          returnUrl: `${window.location.origin}/paiement`
+        })
+      });
+      const checkData = await checkRes.json().catch(() => ({}));
+
+      setTestSasPayResult({
+        timestamp: new Date().toLocaleTimeString(),
+        mode: cfgData.env?.mode || 'TEST_SANDBOX',
+        hasWebhookSecret: Boolean(cfgData.env?.hasWebhookSecret),
+        countriesCount: cfgData.countriesCount || 0,
+        balancesOk: balRes.ok && balData.success,
+        balancesCount: balData.balances?.length || 0,
+        checkoutOk: checkRes.ok && checkData.success,
+        checkoutUrl: checkData.checkoutUrl || '',
+        reference: checkData.reference || checkData.sessionId || ''
+      });
+      showToast('Diagnostic SasPay effectué avec succès.');
+    } catch (err: any) {
+      setTestSasPayResult({
+        timestamp: new Date().toLocaleTimeString(),
+        error: err?.message || 'Erreur réseau lors de la communication avec SasPay.'
+      });
+      showToast('Erreur lors du test SasPay.');
+    } finally {
+      setTestSasPayLoading(false);
+    }
   };
 
   // =========================================================================
@@ -1270,59 +1335,112 @@ export default function AdminPortal() {
                   </a>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div>
-                    <label className="block text-slate-700 font-bold mb-1">
-                      Identifiant Passerelle (Client ID)
-                    </label>
-                    <input
-                      type="text"
-                      value={platformConfig.saspayClientId || ''}
-                      onChange={(e) =>
-                        setPlatformConfig({ ...platformConfig, saspayClientId: e.target.value })
-                      }
-                      placeholder="sp_live_..."
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:border-[#1E40AF] font-mono text-xs"
-                    />
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 space-y-1.5">
+                  <div className="font-bold text-slate-900">
+                    Clés API et secrets gérés exclusivement côté serveur
                   </div>
-
-                  <div>
-                    <label className="block text-slate-700 font-bold mb-1">
-                      Clé Secrète API SasPay (Secret Key)
-                    </label>
-                    <input
-                      type="password"
-                      value={platformConfig.saspayApiKey || ''}
-                      onChange={(e) =>
-                        setPlatformConfig({ ...platformConfig, saspayApiKey: e.target.value })
-                      }
-                      placeholder="sk_live_... ou sk_test_..."
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:border-[#1E40AF] font-mono text-xs"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-slate-700 font-bold mb-1">
-                      Mode Passerelle
-                    </label>
-                    <select
-                      value={platformConfig.saspayMode || 'live'}
-                      onChange={(e) =>
-                        setPlatformConfig({
-                          ...platformConfig,
-                          saspayMode: e.target.value as 'test' | 'live'
-                        })
-                      }
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:border-[#1E40AF] text-xs"
-                    >
-                      <option value="live">Mode Production (Live Mobile Money)</option>
-                      <option value="test">Mode Bac à sable (Test)</option>
-                    </select>
-                  </div>
+                  <p>
+                    Par sécurité, <code className="px-1 py-0.5 bg-slate-200 rounded font-mono">SASPAY_API_KEY</code> (<code className="font-mono">sk_test_...</code> ou <code className="font-mono">sk_live_...</code>), <code className="px-1 py-0.5 bg-slate-200 rounded font-mono">SASPAY_WEBHOOK_SECRET</code> et <code className="px-1 py-0.5 bg-slate-200 rounded font-mono">APP_URL</code> sont lus uniquement depuis les variables d&apos;environnement serveur.
+                  </p>
                 </div>
-                <p className="text-[11px] text-slate-500">
-                  Renseignez votre clé d'API SasPay pour déduire les débits réels Mobile Money (Wave, Orange, MTN, Moov) et activer les redirections vers le paiement sécurisé SasPay (<a href="https://docs.saspay.me/" target="_blank" rel="noreferrer" className="text-[#1E40AF] underline">docs.saspay.me</a>).
-                </p>
+
+                {/* PANNEAU DE CONTRÔLE & VÉRIFICATION SASPAY EN TEMPS RÉEL */}
+                <div className="mt-3 p-4 rounded-xl border border-blue-200 bg-linear-to-br from-blue-50/70 to-indigo-50/50 space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                      <h5 className="font-bold text-slate-900 text-xs">
+                        Diagnostic Serveur SasPay
+                      </h5>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleRunSasPayTest}
+                      disabled={testSasPayLoading}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1E40AF] hover:bg-blue-800 text-white font-bold text-xs transition shadow-xs disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${testSasPayLoading ? 'animate-spin' : ''}`} />
+                      {testSasPayLoading ? 'Vérification en cours...' : 'Tester les flux SasPay'}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                    {/* Encaissement */}
+                    <div className="p-3 bg-white rounded-lg border border-slate-200 shadow-2xs space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-slate-800 flex items-center gap-1.5">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                          Encaissement (Checkout & Softpay)
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-600">
+                        Livraison vérifiée via <code className="font-mono">GET /payments/&#123;id&#125;/verify/</code> et webhook HMAC-SHA256.
+                      </p>
+                    </div>
+
+                    {/* Décaissement */}
+                    <div className="p-3 bg-white rounded-lg border border-slate-200 shadow-2xs space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-slate-800 flex items-center gap-1.5">
+                          <AlertTriangle className="w-4 h-4 text-amber-600" />
+                          Décaissement (Retraits & Payouts)
+                        </span>
+                        <span className="text-[10px] font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
+                          Whitelist IP requise
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-600">
+                        Ajoutez l&apos;IP sortante du serveur dans votre tableau de bord SasPay et utilisez une devise identique au pays cible.
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Résultat du test interactif */}
+                  {testSasPayResult && (
+                    <div className="p-3 rounded-lg bg-white border border-slate-200 space-y-2 text-xs">
+                      <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                        <span className="font-bold text-slate-800">
+                          Rapport du Test SasPay (exécuté à {testSasPayResult.timestamp})
+                        </span>
+                        {testSasPayResult.mode && (
+                          <span className="font-mono text-[10px] text-slate-500">
+                            Mode : {testSasPayResult.mode}
+                          </span>
+                        )}
+                      </div>
+
+                      {testSasPayResult.error ? (
+                        <div className="text-rose-600 font-medium">
+                          {testSasPayResult.error}
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5 text-slate-700">
+                          <div className="flex items-center gap-2">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                            <span>
+                              Pays disponibles : <strong>{testSasPayResult.countriesCount}</strong> • Soldes : <strong>{testSasPayResult.balancesCount} devises</strong> • Secret webhook : <strong>{testSasPayResult.hasWebhookSecret ? 'Configuré' : 'Manquant'}</strong>
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                            <span>Session Checkout générée : <strong className="font-mono text-blue-700">{testSasPayResult.reference}</strong></span>
+                            {testSasPayResult.checkoutUrl && (
+                              <a
+                                href={testSasPayResult.checkoutUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 text-[11px] text-[#1E40AF] underline font-bold ml-1"
+                              >
+                                Tester le lien Checkout <ExternalLink className="w-3 h-3" />
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
 
                 <div className="flex items-center gap-6 pt-2">
                   <label className="flex items-center gap-2 cursor-pointer">

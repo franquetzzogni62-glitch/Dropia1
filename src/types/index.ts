@@ -176,3 +176,33 @@ export interface WebhookConfig {
   dateCreation: string;
   dernierStatutHttp?: number;
 }
+
+export interface WhatsAppConfig {
+  connected: boolean;
+  phoneNumberId?: string;
+  wabaId?: string;
+  displayPhoneNumber?: string;
+  businessName?: string;
+  accessToken?: string;
+  webhookUrl?: string;
+  verifyToken?: string;
+  autoCaptureOrders: boolean;
+  sendTrackingLink: boolean;
+  sendOtpOnDelivery: boolean;
+  connectedAt?: string;
+  status: 'connected' | 'disconnected' | 'pending' | 'review';
+  qualityRating?: 'GREEN' | 'YELLOW' | 'RED' | 'UNKNOWN';
+  mode: 'embedded' | 'api_key' | 'managed';
+  totalMessagesSent?: number;
+  totalOrdersCaptured?: number;
+}
+
+export interface WhatsAppMessageLog {
+  id: string;
+  type: 'otp' | 'tracking' | 'order_capture' | 'status_update' | 'test';
+  to: string;
+  content: string;
+  statut: 'envoye' | 'delivre' | 'lu' | 'echoue';
+  date: string;
+  colisId?: string;
+}

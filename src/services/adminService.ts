@@ -458,7 +458,12 @@ export class DropiaAdminService {
     const snap = await getDoc(docRef).catch(() => null);
 
     if (snap && snap.exists()) {
-      return snap.data() as PlatformConfig;
+      const data = snap.data() as PlatformConfig;
+      return {
+        ...data,
+        saspayApiKey: undefined,
+        saspayClientSecret: undefined
+      };
     }
 
     const defaultConfig: PlatformConfig = {
@@ -466,9 +471,7 @@ export class DropiaAdminService {
       nomPlateforme: 'Dropia Logistics Africa',
       tauxCommissionDefaut: 12,
       fraisLivraisonDefaut: 2000,
-      saspayClientId: 'sp_live_dropia_main',
-      saspayApiKey: '',
-      saspayMode: 'live',
+      saspayMode: 'test',
       canalWhatsAppActif: true,
       smsGatewayActif: true,
       modeMaintenance: false,
